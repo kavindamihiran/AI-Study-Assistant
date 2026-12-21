@@ -19,6 +19,7 @@ router = APIRouter(
     dependencies=[Depends(require_authenticated_request)],
 )
 CHAT_PROFILE_ID = "study_ai_default"
+BROAD_CONTEXT_CHARACTERS = 20000
 
 
 class ChatRequest(BaseModel):
@@ -68,6 +69,16 @@ async def run_chat(
         limit=5,
         user_id=user_id,
     )
+    # Only passages that matched the question are cited, never the broad sample.
+    cited_chunks = chunks
+    if not chunks:
+        # Broad requests ("summarize this") share no wording with the notes, so
+        # give the model an even sample of the sources instead of giving up.
+        chunks = await store.get_study_chunks(
+            document_ids=payload.document_ids or [],
+            max_characters=BROAD_CONTEXT_CHARACTERS,
+            user_id=user_id,
+        )
     if not chunks:
         answer = "I could not find this in your uploaded notes."
         store.add_chat_message(
@@ -140,7 +151,7 @@ async def run_chat(
             "quoted_snippet": chunk["text"][:240],
             "relevance_score": chunk["relevance_score"],
         }
-        for chunk in chunks
+        for chunk in cited_chunks
     ]
     store.add_chat_message(
         session_id=session_id,
