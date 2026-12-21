@@ -32,7 +32,9 @@ class SecretBoxTests(unittest.TestCase):
         with self.assertRaises(SecretDecryptionError):
             SecretBox("a-different-passphrase").decrypt(token)
         version, nonce, ciphertext, tag = token.split(".")
-        flipped = ciphertext[:-1] + ("A" if ciphertext[-1] != "A" else "B")
+        # Change the first character: the last one carries unused padding bits, so
+        # editing it can decode to the same bytes.
+        flipped = ("A" if ciphertext[0] != "A" else "B") + ciphertext[1:]
         with self.assertRaises(SecretDecryptionError):
             box.decrypt(".".join((version, nonce, flipped, tag)))
 

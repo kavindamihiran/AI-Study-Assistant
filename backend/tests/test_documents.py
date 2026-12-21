@@ -24,6 +24,8 @@ from app.documents.store import DocumentStore
 from app.llm.models import NormalizedLLMResponse, TokenUsage
 from app.main import create_app
 
+from tests.helpers import make_pdf
+
 
 RUNTIME_DIR = Path(__file__).parent / ".runtime-data"
 
@@ -87,6 +89,17 @@ class DocumentExtractionTests(unittest.TestCase):
         self.assertEqual(len(sections), 1)
         self.assertGreaterEqual(len(chunks), 2)
         self.assertIn("Database indexes", chunks[0]["text"])
+
+    def test_extracts_pdf_text_with_page_numbers(self) -> None:
+        sections = extract_sections(
+            "notes.pdf",
+            make_pdf(["Database indexes", "Query planning"]),
+        )
+
+        self.assertEqual(
+            [(section.text, section.page_number) for section in sections],
+            [("Database indexes", 1), ("Query planning", 2)],
+        )
 
     def test_rejects_empty_text(self) -> None:
         with self.assertRaises(DocumentExtractionError):
