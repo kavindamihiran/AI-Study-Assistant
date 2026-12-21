@@ -92,8 +92,8 @@ services:
 Replace `your-suffix` with a non-personal value such as `a8f3c2`. Each service
 name and its matching `fromService.name` must be identical.
 
-`property: host` supplies a hostname without a protocol. The frontend and
-backend automatically convert that value to an HTTPS URL, so no public Render
+`property: host` supplies the bare service name. The frontend and backend
+automatically convert it to `https://<name>.onrender.com`, so no public Render
 URL needs to be committed to the repository.
 
 ### Create The Blueprint

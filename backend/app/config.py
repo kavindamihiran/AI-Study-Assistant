@@ -41,6 +41,20 @@ def _env_bool(name: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def public_origin(value: str) -> str:
+    """Turn a configured address into an absolute origin.
+
+    Render's ``fromService`` ``host`` property is the bare service name, such as
+    ``studyos-api-64pu``, which is only reachable publicly under onrender.com.
+    """
+    address = value.strip().rstrip("/")
+    if not address or address.startswith(("http://", "https://")):
+        return address
+    if address != "localhost" and not any(mark in address for mark in ".:/"):
+        address = f"{address}.onrender.com"
+    return f"https://{address}"
+
+
 def load_local_env_files() -> None:
     """Load local env files without overriding real process environment."""
     backend_dir = Path(__file__).resolve().parents[1]

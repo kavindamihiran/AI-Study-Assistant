@@ -166,15 +166,18 @@ type AuthResponse = {
   csrf_token: string;
 };
 
-const configuredApiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
-export const API_BASE_URL = configuredApiBaseUrl
-  ? (
-      configuredApiBaseUrl.startsWith("http://") ||
-      configuredApiBaseUrl.startsWith("https://")
-        ? configuredApiBaseUrl
-        : `https://${configuredApiBaseUrl}`
-    ).replace(/\/$/, "")
-  : "http://127.0.0.1:8000";
+// Render's `fromService` host is the bare service name, which is only reachable
+// publicly under onrender.com. Mirrors `public_origin` in backend/app/config.py.
+function publicOrigin(value: string) {
+  const address = value.trim().replace(/\/+$/, "");
+  if (!address || /^https?:\/\//.test(address)) return address;
+  const isServiceName = address !== "localhost" && !/[.:/]/.test(address);
+  return `https://${address}${isServiceName ? ".onrender.com" : ""}`;
+}
+
+export const API_BASE_URL =
+  publicOrigin(process.env.NEXT_PUBLIC_API_BASE_URL ?? "") ||
+  "http://127.0.0.1:8000";
 
 let csrfToken = "";
 

@@ -317,7 +317,7 @@ npm run build
 Current verified status:
 
 ```text
-Backend: 59 tests passed (2 need the pinecone extra, otherwise skipped)
+Backend: 62 tests passed (2 need the pinecone extra, otherwise skipped)
 Frontend: production static build passed
 ```
 

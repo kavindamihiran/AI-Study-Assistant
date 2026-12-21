@@ -11,7 +11,7 @@ from app.api.documents import router as documents_router
 from app.api.study import router as study_router
 from app.api.study_sessions import router as study_sessions_router
 from app.api.user_models import router as user_models_router
-from app.config import Settings
+from app.config import Settings, public_origin
 from app.auth import AuthService
 from app.database import Database
 from app.documents.store import DocumentStore
@@ -108,9 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.oauth_service = oauth_service
     else:
         app.state.oauth_service = None
-    frontend_url = settings.frontend_url.rstrip("/")
-    if frontend_url and not frontend_url.startswith(("http://", "https://")):
-        frontend_url = f"https://{frontend_url}"
+    frontend_url = public_origin(settings.frontend_url)
     allowed_origins = {
         frontend_url,
         "http://localhost:3000",
