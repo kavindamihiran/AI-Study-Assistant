@@ -18,7 +18,7 @@ cd backend && ./.venv/bin/python -m pip install -e ".[dev,pinecone]"
 cd frontend && npm run dev
 cd backend && ./.venv/bin/python -m uvicorn app.main:app --reload --port 8000
 
-# Backend tests (62 tests, all should pass; 2 skip without the pinecone extra)
+# Backend tests (68 tests, all should pass; 6 skip without the pinecone extra)
 cd backend && ./.venv/bin/python -m pytest tests -q -p no:cacheprovider
 # One file / one test
 cd backend && ./.venv/bin/python -m pytest tests/test_gateway.py -q
@@ -95,6 +95,11 @@ Ingestion (`DocumentStore.ingest`): extract per-page sections (pypdf / python-do
 Retrieval (`DocumentStore.retrieve`) is hybrid: `0.72 * cosine + 0.28 * lexical-overlap`, with a `+0.35` lexical bonus for an exact phrase hit; candidates below a vector floor with no lexical signal are dropped. Study-tool generation instead uses `get_study_chunks`, which builds a *document-balanced* context under a character budget so one long upload cannot crowd out the others, optionally reserving a third of the budget for focus-matched chunks.
 
 The "General study session" (or the oldest one) is treated as the default workspace: queries for it also match rows with a `NULL` `study_session_id`, which is how pre-workspace data stays visible. `_is_default_study_session` encodes this.
+
+Switching `VECTOR_STORE_PROVIDER` to Pinecone leaves earlier documents' vectors in SQL, so
+`create_app()` runs `DocumentStore.copy_missing_vectors()` in a background thread to copy over any
+that Pinecone lacks. When `retrieve` matches nothing, `run_chat` falls back to `get_study_chunks`
+so broad questions still reach the model.
 
 ### MCP server
 

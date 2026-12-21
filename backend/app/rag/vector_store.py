@@ -35,6 +35,8 @@ class VectorStore(Protocol):
         limit: int,
     ) -> list[VectorMatch]: ...
 
+    def existing_ids(self, chunk_ids: Sequence[str]) -> set[str]: ...
+
     def delete_document(self, document_id: str) -> None: ...
 
     def health(self) -> bool: ...
@@ -102,6 +104,16 @@ class LocalSQLVectorStore:
         matches.sort(key=lambda match: match.score, reverse=True)
         return [match for match in matches if match.score > 0][:limit]
 
+    def existing_ids(self, chunk_ids: Sequence[str]) -> set[str]:
+        with self.database.session() as session:
+            return set(
+                session.scalars(
+                    select(ChunkEmbeddingModel.chunk_id).where(
+                        ChunkEmbeddingModel.chunk_id.in_(list(chunk_ids))
+                    )
+                )
+            )
+
     def delete_document(self, document_id: str) -> None:
         with self.database.session() as session:
             session.execute(
@@ -125,12 +137,13 @@ class PineconeVectorStore:
         namespace: str,
     ) -> None:
         try:
-            from pinecone import Pinecone
+            from pinecone import NotFoundError, Pinecone
         except ImportError as exc:
             raise RuntimeError(
                 "Install the backend with the pinecone extra: pip install -e '.[pinecone]'"
             ) from exc
         self.namespace = namespace
+        self._not_found_error = NotFoundError
         self.index = Pinecone(api_key=api_key).index(host=index_host)
 
     def upsert(
@@ -183,11 +196,29 @@ class PineconeVectorStore:
             for match in response.matches
         ]
 
+    def existing_ids(self, chunk_ids: Sequence[str]) -> set[str]:
+        found: set[str] = set()
+        for start in range(0, len(chunk_ids), 50):
+            try:
+                response = self.index.fetch(
+                    ids=list(chunk_ids[start : start + 50]),
+                    namespace=self.namespace,
+                )
+            except self._not_found_error:
+                # Pinecone creates a namespace on its first upsert.
+                return set()
+            found.update(response.vectors)
+        return found
+
     def delete_document(self, document_id: str) -> None:
-        self.index.delete(
-            namespace=self.namespace,
-            filter={"document_id": {"$eq": document_id}},
-        )
+        try:
+            self.index.delete(
+                namespace=self.namespace,
+                filter={"document_id": {"$eq": document_id}},
+            )
+        except self._not_found_error:
+            # No namespace means no vectors, so there is nothing to delete.
+            pass
 
     def health(self) -> bool:
         try:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import uuid
 from datetime import UTC, datetime
@@ -14,6 +15,7 @@ from sqlalchemy.orm import joinedload
 from app.database import (
     ChatMessageModel,
     ChatSessionModel,
+    ChunkEmbeddingModel,
     Database,
     DocumentChunkModel,
     DocumentModel,
@@ -25,6 +27,8 @@ from app.rag.vector_store import LocalSQLVectorStore, VectorMatch, VectorStore
 
 from .extraction import chunk_sections, extract_sections
 
+
+logger = logging.getLogger(__name__)
 
 _WORD = re.compile(r"[a-z0-9]{2,}")
 _STOP_WORDS = {
@@ -565,6 +569,87 @@ class DocumentStore:
                     document.error = str(exc)
             raise
         return self.get_document(document_id, user_id=user_id)
+
+    def copy_missing_vectors(self) -> int:
+        """Copy SQL-stored vectors into an external vector store that lacks them.
+
+        Documents indexed before the vector store was switched only have vectors
+        in ``chunk_embeddings``. Safe to run repeatedly; returns the number of
+        documents copied. This is maintenance across all accounts, so it is not
+        scoped to a user and must not be exposed through a route.
+        """
+        last_chunk_ids: dict[str, str] = {}
+        with self.database.session() as session:
+            rows = session.execute(
+                select(DocumentChunkModel.document_id, DocumentChunkModel.id)
+                .join(
+                    ChunkEmbeddingModel,
+                    ChunkEmbeddingModel.chunk_id == DocumentChunkModel.id,
+                )
+                .join(DocumentModel, DocumentModel.id == DocumentChunkModel.document_id)
+                .where(
+                    ChunkEmbeddingModel.embedding_model == self.embedder.model_id,
+                    ChunkEmbeddingModel.dimension == self.embedder.dimension,
+                )
+                .order_by(
+                    DocumentModel.created_at.asc(),
+                    DocumentChunkModel.chunk_index.asc(),
+                )
+            )
+            for document_id, chunk_id in rows:
+                last_chunk_ids[document_id] = chunk_id
+        if not last_chunk_ids:
+            return 0
+
+        # Chunks are upserted in order, so the last one marks a complete copy.
+        existing = self.vector_store.existing_ids(list(last_chunk_ids.values()))
+        copied = 0
+        for document_id, last_chunk_id in last_chunk_ids.items():
+            if last_chunk_id in existing:
+                continue
+            try:
+                copied += self._copy_document_vectors(document_id)
+            except Exception:
+                logger.exception("Could not copy vectors for document %s", document_id)
+        return copied
+
+    def _copy_document_vectors(self, document_id: str) -> bool:
+        with self.database.session() as session:
+            rows = session.execute(
+                select(
+                    DocumentChunkModel,
+                    DocumentModel.filename,
+                    ChunkEmbeddingModel.embedding_json,
+                )
+                .join(DocumentModel, DocumentModel.id == DocumentChunkModel.document_id)
+                .join(
+                    ChunkEmbeddingModel,
+                    ChunkEmbeddingModel.chunk_id == DocumentChunkModel.id,
+                )
+                .where(
+                    DocumentChunkModel.document_id == document_id,
+                    ChunkEmbeddingModel.embedding_model == self.embedder.model_id,
+                    ChunkEmbeddingModel.dimension == self.embedder.dimension,
+                )
+                .order_by(DocumentChunkModel.chunk_index.asc())
+            ).all()
+        if not rows:
+            return False
+        self.vector_store.upsert(
+            [
+                {
+                    "id": chunk.id,
+                    "document_id": chunk.document_id,
+                    "filename": filename,
+                    "chunk_index": chunk.chunk_index,
+                    "page_number": chunk.page_number,
+                }
+                for chunk, filename, _ in rows
+            ],
+            [json.loads(embedding_json) for _, _, embedding_json in rows],
+            embedding_model=self.embedder.model_id,
+        )
+        return True
 
     def _load_chunks(
         self,

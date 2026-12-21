@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 import os
+import threading
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,6 +25,18 @@ from app.llm.user_models import UserModelStore
 from app.security import SecretBox
 from app.rag.embeddings import HashingEmbeddingProvider, HostedEmbeddingProvider
 from app.rag.vector_store import LocalSQLVectorStore, PineconeVectorStore
+
+
+logger = logging.getLogger(__name__)
+
+
+def _copy_missing_vectors(document_store: DocumentStore) -> None:
+    try:
+        copied = document_store.copy_missing_vectors()
+        if copied:
+            logger.warning("Copied vectors for %d existing documents", copied)
+    except Exception:
+        logger.exception("Could not copy existing vectors to the vector store")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -88,6 +102,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         embedder=embedder,
         vector_store=vector_store,
     )
+    if settings.vector_store_provider == "pinecone":
+        # In the background, so a slow index cannot hold up the health check.
+        threading.Thread(
+            target=_copy_missing_vectors, args=(document_store,), daemon=True
+        ).start()
 
     app = FastAPI(title="AI Study Assistant API", version="0.1.0")
     app.state.llm_gateway = gateway

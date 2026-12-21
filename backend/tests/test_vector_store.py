@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 try:
+    from pinecone.errors import ForbiddenError, NotFoundError
     from pinecone.models.vectors.responses import QueryResponse
     from pinecone.models.vectors.vector import ScoredVector
 except ImportError:
@@ -52,6 +53,31 @@ class PineconeVectorStoreTests(unittest.TestCase):
         self.assertEqual(
             self.store.query([0.1, 0.2], document_ids=None, limit=2), []
         )
+
+    def test_deleting_from_a_missing_namespace_succeeds(self) -> None:
+        self.index.delete.side_effect = NotFoundError("Namespace not found")
+
+        self.store.delete_document("doc-1")
+
+        self.index.delete.assert_called_once()
+
+    def test_delete_still_reports_other_failures(self) -> None:
+        self.index.delete.side_effect = ForbiddenError("Forbidden")
+
+        with self.assertRaises(ForbiddenError):
+            self.store.delete_document("doc-1")
+
+    def test_existing_ids_reports_stored_vectors(self) -> None:
+        self.index.fetch.return_value.vectors = {"chunk-1": object()}
+
+        self.assertEqual(
+            self.store.existing_ids(["chunk-1", "chunk-2"]), {"chunk-1"}
+        )
+
+    def test_existing_ids_is_empty_when_the_namespace_is_missing(self) -> None:
+        self.index.fetch.side_effect = NotFoundError("Namespace not found")
+
+        self.assertEqual(self.store.existing_ids(["chunk-1"]), set())
 
 
 if __name__ == "__main__":

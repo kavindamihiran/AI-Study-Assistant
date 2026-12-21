@@ -78,6 +78,37 @@ class FakeStudyGateway:
         )
 
 
+class FakeRemoteVectorStore:
+    """Stands in for an external index that starts without any vectors."""
+
+    provider_name = "fake_remote"
+
+    def __init__(self) -> None:
+        self.vectors: dict[str, list[float]] = {}
+        self.upserts: list[str] = []
+        self.failing_document_ids: set[str] = set()
+
+    def upsert(self, records, vectors, *, embedding_model) -> None:
+        document_id = records[0]["document_id"]
+        if document_id in self.failing_document_ids:
+            raise RuntimeError("index unavailable")
+        self.upserts.append(document_id)
+        for record, vector in zip(records, vectors):
+            self.vectors[record["id"]] = vector
+
+    def query(self, vector, *, document_ids, limit) -> list:
+        return []
+
+    def existing_ids(self, chunk_ids) -> set[str]:
+        return {chunk_id for chunk_id in chunk_ids if chunk_id in self.vectors}
+
+    def delete_document(self, document_id) -> None:
+        return None
+
+    def health(self) -> bool:
+        return True
+
+
 class DocumentExtractionTests(unittest.TestCase):
     def test_extracts_and_chunks_text(self) -> None:
         sections = extract_sections(
@@ -149,6 +180,34 @@ class DocumentStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(results[0]["vector_score"], 0)
         self.assertTrue(await self.store.delete(document["id"]))
         self.assertEqual(self.store.list_documents(), [])
+
+    async def test_copies_sql_vectors_missing_from_a_new_vector_store(self) -> None:
+        long_text = " ".join(f"word{index}" for index in range(1500)).encode()
+        first = await self.store.ingest(
+            filename="first.txt", content_type="text/plain", content=long_text
+        )
+        second = await self.store.ingest(
+            filename="second.txt",
+            content_type="text/plain",
+            content=b"Normalization reduces update anomalies.",
+        )
+        remote = FakeRemoteVectorStore()
+        # An interrupted earlier copy left only the first chunk behind.
+        remote.vectors[f"{first['id']}:0"] = [0.0]
+        remote.failing_document_ids = {second["id"]}
+        self.store.vector_store = remote
+
+        with self.assertLogs("app.documents.store", level="ERROR"):
+            self.assertEqual(self.store.copy_missing_vectors(), 1)
+        remote.failing_document_ids = set()
+        self.assertEqual(self.store.copy_missing_vectors(), 1)
+        self.assertEqual(self.store.copy_missing_vectors(), 0)
+
+        self.assertEqual(remote.upserts, [first["id"], second["id"]])
+        with self.store.database.session() as session:
+            chunk_ids = set(session.scalars(select(DocumentChunkModel.id)))
+        self.assertEqual(set(remote.vectors), chunk_ids)
+        self.assertEqual(len(remote.vectors[f"{first['id']}:0"]), 384)
 
     async def test_builds_study_context_from_selected_document(self) -> None:
         document = await self.store.ingest(
@@ -380,6 +439,45 @@ class DocumentApiTests(unittest.TestCase):
             headers=self.auth_headers,
         )
         self.assertEqual(deleted.status_code, 204)
+
+    def test_broad_question_uses_notes_when_nothing_matches(self) -> None:
+        self.app.state.document_store.vector_store = FakeRemoteVectorStore()
+        question = {"query": "Summarize the main ideas"}
+
+        empty = self.client.post(
+            "/api/chat", headers=self.auth_headers, json=question
+        ).json()
+        self.assertEqual(
+            empty["answer_text"], "I could not find this in your uploaded notes."
+        )
+
+        document = self.client.post(
+            "/api/documents/upload",
+            headers=self.auth_headers,
+            files={
+                "file": (
+                    "database.txt",
+                    b"Normalization reduces update anomalies.",
+                    "text/plain",
+                )
+            },
+        ).json()
+        answered = self.client.post(
+            "/api/chat",
+            headers=self.auth_headers,
+            json={**question, "document_ids": [document["id"]]},
+        ).json()
+        self.assertIn("Normalization", answered["answer_text"])
+        self.assertEqual(answered["citations"], [])
+
+        other = TestClient(self.app)
+        other_csrf = self._register(other, "other@example.com")
+        leaked = other.post(
+            "/api/chat",
+            headers={"X-CSRF-Token": other_csrf},
+            json={**question, "document_ids": [document["id"]]},
+        ).json()
+        self.assertEqual(leaked["answer_text"], empty["answer_text"])
 
     def test_generates_grounded_study_material(self) -> None:
         uploaded = self.client.post(
