@@ -18,7 +18,7 @@ cd backend && ./.venv/bin/python -m pip install -e ".[dev,pinecone]"
 cd frontend && npm run dev
 cd backend && ./.venv/bin/python -m uvicorn app.main:app --reload --port 8000
 
-# Backend tests (59 tests, all should pass; 2 skip without the pinecone extra)
+# Backend tests (62 tests, all should pass; 2 skip without the pinecone extra)
 cd backend && ./.venv/bin/python -m pytest tests -q -p no:cacheprovider
 # One file / one test
 cd backend && ./.venv/bin/python -m pytest tests/test_gateway.py -q
@@ -149,4 +149,4 @@ Styling is Tailwind 4 via `@tailwindcss/postcss` with colors written as inline h
 
 ## Deployment
 
-`render.yaml` deploys the exported frontend as a Render static site and the backend as a Python web service, wiring `FRONTEND_URL` and `NEXT_PUBLIC_API_BASE_URL` through `fromService` references (bare hostnames get `https://` prefixed in code). `DEPLOY_FREE.md` has the full walkthrough. `docker-compose.yml` provides local PostgreSQL 16 only.
+`render.yaml` deploys the exported frontend as a Render static site and the backend as a Python web service, wiring `FRONTEND_URL` and `NEXT_PUBLIC_API_BASE_URL` through `fromService` references (bare service names become `https://<name>.onrender.com` in code: `public_origin` in `config.py`, `publicOrigin` in `lib/api.ts`). `DEPLOY_FREE.md` has the full walkthrough. `docker-compose.yml` provides local PostgreSQL 16 only.

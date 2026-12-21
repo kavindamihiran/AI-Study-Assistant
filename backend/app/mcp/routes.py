@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from app.api.model_context import resolve_model_for_user
 from app.auth import current_auth, require_authenticated_request
 from app.auth.service import AuthService
+from app.config import public_origin
 
 from .oauth import (
     SUPPORTED_SCOPES,
@@ -64,10 +65,8 @@ def base_url(request: Request) -> str:
     `PUBLIC_BASE_URL` wins; otherwise it is reconstructed from the request,
     honouring the proxy headers Render and similar hosts set.
     """
-    configured = request.app.state.settings.public_base_url.strip().rstrip("/")
+    configured = public_origin(request.app.state.settings.public_base_url)
     if configured:
-        if not configured.startswith(("http://", "https://")):
-            configured = f"https://{configured}"
         return configured
     forwarded_host = request.headers.get("x-forwarded-host")
     host = forwarded_host or request.headers.get("host") or request.url.netloc
