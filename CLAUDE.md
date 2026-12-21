@@ -8,21 +8,17 @@ StudyOS: a Next.js frontend (static export) plus a FastAPI backend that answers 
 
 ## Commands
 
-The backend virtualenv lives at `backend/.venv` (`backend/.venv-api` is also accepted by the dev script). All commands below are Linux/macOS; the README documents PowerShell equivalents.
+The backend virtualenv lives at `backend/.venv`. All commands below are Linux/macOS; the README documents PowerShell equivalents.
 
 ```bash
-# Install backend (editable, with dev extras)
-cd backend && ./.venv/bin/python -m pip install -e ".[dev]"
+# Install backend (editable, with dev extras; add `pinecone` to run its adapter tests)
+cd backend && ./.venv/bin/python -m pip install -e ".[dev,pinecone]"
 
-# Run both servers (Next.js :3000 + uvicorn :8000) — the normal dev entry point
+# Run the two servers in separate terminals (Next.js :3000, uvicorn :8000)
 cd frontend && npm run dev
-# Frontend alone, when FastAPI is already running:
-cd frontend && npm run dev:frontend
-
-# Backend alone
 cd backend && ./.venv/bin/python -m uvicorn app.main:app --reload --port 8000
 
-# Backend tests (26 tests, all should pass)
+# Backend tests (59 tests, all should pass; 2 skip without the pinecone extra)
 cd backend && ./.venv/bin/python -m pytest tests -q -p no:cacheprovider
 # One file / one test
 cd backend && ./.venv/bin/python -m pytest tests/test_gateway.py -q

@@ -131,7 +131,7 @@ class PineconeVectorStore:
                 "Install the backend with the pinecone extra: pip install -e '.[pinecone]'"
             ) from exc
         self.namespace = namespace
-        self.index = Pinecone(api_key=api_key).Index(host=index_host)
+        self.index = Pinecone(api_key=api_key).index(host=index_host)
 
     def upsert(
         self,
@@ -178,13 +178,9 @@ class PineconeVectorStore:
             include_values=False,
             filter=metadata_filter,
         )
-        matches = getattr(response, "matches", None) or response.get("matches", [])
         return [
-            VectorMatch(
-                chunk_id=getattr(match, "id", None) or match["id"],
-                score=float(getattr(match, "score", None) or match["score"]),
-            )
-            for match in matches
+            VectorMatch(chunk_id=match.id, score=float(match.score))
+            for match in response.matches
         ]
 
     def delete_document(self, document_id: str) -> None:

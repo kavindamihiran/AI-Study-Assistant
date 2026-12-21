@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import io
 from collections.abc import AsyncIterator
 from typing import Any
+
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from app.llm.models import ModelCapabilities, ModelDefaults, ModelProfile
 
@@ -56,3 +60,26 @@ class FakeTransport:
         for event in self.stream_events:
             yield event
 
+
+
+def make_pdf(pages: list[str]) -> bytes:
+    """Build a PDF with one line of Helvetica text per page."""
+    writer = PdfWriter()
+    for text in pages:
+        page = writer.add_blank_page(width=300, height=200)
+        font = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            }
+        )
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+        )
+        content = DecodedStreamObject()
+        content.set_data(f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode("ascii"))
+        page[NameObject("/Contents")] = content
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
